@@ -80,7 +80,7 @@ impl Segment {
             Segment::Star => true,
             Segment::Prefix(prefix) => text.starts_with(prefix.as_str()),
             Segment::Suffix(suffix) => text.ends_with(suffix.as_str()),
-            Segment::Glob(glob) => glob_matches(glob, text),
+            Segment::Glob(glob) => glob_matches(glob.as_bytes(), text.as_bytes()),
             Segment::Any => unreachable!("`**` matches whole segments"),
         }
     }
@@ -235,10 +235,9 @@ fn matches_prefix(pattern: &[Segment], path: &[String], consumed: bool) -> bool 
 
 /// Matches one segment against a glob in which `*` is any run of characters.
 ///
-/// The match is on bytes, without a copy of the texts. That gives the same answer as a match
-/// on characters: `*` is one byte, and in UTF-8 a character cannot begin inside another one.
-fn glob_matches(glob: &str, text: &str) -> bool {
-    let (glob, text) = (glob.as_bytes(), text.as_bytes());
+/// The match is on the bytes of the texts. That gives the same answer as a match on
+/// characters: `*` is one byte, and in UTF-8 a character cannot begin inside another one.
+fn glob_matches(glob: &[u8], text: &[u8]) -> bool {
     if !glob.contains(&b'*') {
         return glob == text;
     }
@@ -276,13 +275,13 @@ mod tests {
 
     #[test]
     fn globs_stay_inside_one_segment() {
-        assert!(glob_matches("*", "abc"));
-        assert!(glob_matches("a*c", "abc"));
-        assert!(glob_matches("a*c", "ac"));
-        assert!(glob_matches("*_pass", "inline_pass"));
-        assert!(glob_matches("a*b*c", "aXbYbZc"));
-        assert!(!glob_matches("a*c", "abd"));
-        assert!(!glob_matches("abc", "abcd"));
+        assert!(glob_matches(b"*", b"abc"));
+        assert!(glob_matches(b"a*c", b"abc"));
+        assert!(glob_matches(b"a*c", b"ac"));
+        assert!(glob_matches(b"*_pass", b"inline_pass"));
+        assert!(glob_matches(b"a*b*c", b"aXbYbZc"));
+        assert!(!glob_matches(b"a*c", b"abd"));
+        assert!(!glob_matches(b"abc", b"abcd"));
         assert!(!pattern("crate::*").matches(&path("crate::a::b")));
     }
 
@@ -372,5 +371,94 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+/// Run with `cargo kani --workspace`: see docs/development.md.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// The most bytes in the glob and in the text.
+    const MAX: usize = 5;
+
+    /// Up to `MAX` bytes. The loops of the proof run to `MAX` and not to `length`: with a
+    /// bound that is known, the solver needs seconds and not minutes.
+    struct Text {
+        bytes: [u8; MAX],
+        length: usize,
+    }
+
+    impl Text {
+        fn any() -> Text {
+            let text = Text {
+                bytes: kani::any(),
+                length: kani::any_where(|length| *length <= MAX),
+            };
+            kani::assume(text.has_whole_characters());
+            text
+        }
+
+        fn as_bytes(&self) -> &[u8] {
+            &self.bytes[..self.length]
+        }
+
+        /// True for all UTF-8, and for some bytes that only have its form.
+        fn has_whole_characters(&self) -> bool {
+            let mut whole = true;
+            let mut missing = 0;
+            for at in 0..MAX {
+                if at < self.length {
+                    let ones = self.bytes[at].leading_ones();
+                    if missing > 0 {
+                        whole &= ones == 1;
+                        missing -= 1;
+                    } else {
+                        whole &= ones == 0 || (2..=4).contains(&ones);
+                        missing = ones.saturating_sub(1);
+                    }
+                }
+            }
+            whole && missing == 0
+        }
+
+        /// Bit `n` is set when `test` holds for the byte at `n`.
+        fn bits(&self, test: impl Fn(u8) -> bool) -> u8 {
+            let mut bits = 0;
+            for at in 0..MAX {
+                bits |= u8::from(at < self.length && test(self.bytes[at])) << at;
+            }
+            bits
+        }
+    }
+
+    /// What a glob means (SPEC section 2): `*` takes any run of whole characters, and every
+    /// other character takes itself. Bit `n` of `ends` is set when the glob up to here can
+    /// take the first `n` bytes of the text.
+    fn meaning(glob: &Text, text: &Text) -> bool {
+        let end = 1 << text.length;
+        let boundaries = end | text.bits(|byte| byte.leading_ones() != 1);
+        let mut ends = 1;
+        for at in 0..MAX {
+            if at < glob.length {
+                let wanted = glob.bytes[at];
+                if wanted == b'*' {
+                    for _ in 0..MAX {
+                        ends |= ends << 1;
+                    }
+                    ends &= boundaries;
+                } else {
+                    ends = (ends & text.bits(|byte| byte == wanted)) << 1;
+                }
+            }
+        }
+        ends & end != 0
+    }
+
+    #[kani::proof]
+    #[kani::unwind(22)]
+    fn a_glob_matches_what_the_specification_says() {
+        let (glob, text) = (Text::any(), Text::any());
+        assert!(glob_matches(glob.as_bytes(), text.as_bytes()) == meaning(&glob, &text));
     }
 }

@@ -65,6 +65,8 @@ fn the_core_does_not_know_a_language() {
     rule("the core does not know a language")
         .modules(any_of(["archrules_core::**"]))
         .must_only_use(any_of(["std", "core", "alloc", "archrules_core"]))
+        // The proofs that `cargo kani` checks use the library of Kani.
+        .except_under_cfg("kani")
         .check(&ARCHRULES);
 }
 
@@ -189,6 +191,7 @@ fn the_front_end_uses_only_the_core_and_the_parser() {
             "archrules_core",
             "archrules::rust",
         ]))
+        .except_under_cfg("kani")
         .check(&ARCHRULES);
 }
 
@@ -299,14 +302,16 @@ fn the_tasks_of_the_repository_stand_apart() {
 
 #[test]
 fn every_module_is_used_and_reachable_from_the_crate_root() {
-    // A test module is a module that nothing uses, and the ready-made rules are for users.
+    // Nothing uses a module of tests or proofs, and the ready-made rules are for users.
     rule("every module is used")
-        .modules(all_except(ROOTS.iter().copied().chain(["**::tests"])))
+        .modules(all_except(
+            ROOTS.iter().copied().chain(["**::tests", "**::proofs"]),
+        ))
         .must_be_used()
         .except_in_test_code()
         .check(&ARCHRULES);
     rule("every module is reachable from the crate root")
-        .modules(all_except(["**::tests"]))
+        .modules(all_except(["**::tests", "**::proofs"]))
         .must_be_reachable_from(any_of(ROOTS))
         .except_in_test_code()
         .check(&ARCHRULES);
@@ -332,6 +337,7 @@ fn the_webassembly_interface_uses_only_the_core() {
             "archrules_core",
             "archrules_wasm",
         ]))
+        .except_under_cfg("kani")
         .check(&ARCHRULES);
 }
 

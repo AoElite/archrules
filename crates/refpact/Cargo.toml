@@ -16,3 +16,6 @@ refpact-core = { path = "../refpact-core" }
 
 [badges]
 maintenance = { status = "deprecated" }
+
+[lints]
+workspace = true

@@ -11,3 +11,6 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 archrules-core = { path = "../archrules-core" }
+
+[lints]
+workspace = true

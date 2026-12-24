@@ -16,7 +16,7 @@ publish.workspace = true
 autotests = false
 
 [dependencies]
-archrules-core = { path = "../archrules-core", version = "=0.10.0" }
+archrules-core = { path = "../archrules-core", version = "=0.10.1" }
 syn.workspace = true
 proc-macro2.workspace = true
 

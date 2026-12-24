@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-archrules-core = { path = "../archrules-core", version = "=0.10.0" }
+archrules-core = { path = "../archrules-core", version = "=0.10.1" }
 
 [badges]
 maintenance = { status = "deprecated" }

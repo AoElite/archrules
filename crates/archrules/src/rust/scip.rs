@@ -50,7 +50,36 @@ impl Index {
         if documents == 0 {
             return Err("the index has no documents".to_owned());
         }
+        index.leave_out_targets();
         Ok(index)
+    }
+
+    /// Writes each symbol without the target of its package. rust-analyzer writes the target
+    /// before the path since Rust 1.101: `lib/fs/File#` and `bin/tool/main().` for the older
+    /// `fs/File#` and `main().`. An older index has the root of a crate as `crate/`, and its
+    /// `lib/` is a module with that name.
+    fn leave_out_targets(&mut self) {
+        if self
+            .symbols
+            .iter()
+            .any(|symbol| symbol.ends_with(" crate/"))
+        {
+            return;
+        }
+        for symbol in &mut self.symbols {
+            // `<scheme> <manager> <package> <version> <descriptors>`
+            let Some((space, _)) = symbol.match_indices(' ').nth(3) else {
+                continue;
+            };
+            let start = space + 1;
+            let Some(length) = target_length(&symbol[start..]) else {
+                continue;
+            };
+            symbol.replace_range(start..start + length, "");
+            if symbol.len() == start {
+                symbol.push_str("crate/");
+            }
+        }
     }
 
     fn document<'a>(
@@ -395,6 +424,17 @@ impl<'a> Symbol<'a> {
     }
 }
 
+/// The length of the target at the start of a path, with its last `/`. A package has one
+/// library and one build script, so only the other targets have a name.
+fn target_length(path: &str) -> Option<usize> {
+    let kind = path.find('/')? + 1;
+    match &path[..kind] {
+        "lib/" | "proc-macro/" | "custom-build/" => Some(kind),
+        "bin/" | "example/" | "test/" | "bench/" => Some(kind + path[kind..].find('/')? + 1),
+        _ => None,
+    }
+}
+
 fn text_of(bytes: &[u8]) -> Result<&str, String> {
     std::str::from_utf8(bytes).map_err(|_| "a text of the index is not UTF-8".to_owned())
 }
@@ -576,6 +616,63 @@ mod tests {
         assert_eq!(names("slice/impl#[`[T]`]len()."), None);
         let found = Defined::parse("rust-analyzer cargo rand-core 0.6.4 os/OsRng#").unwrap();
         assert_eq!(found.package, "rand-core");
+    }
+
+    /// An index of one file that defines each symbol on a line of its own, and the paths
+    /// that are read from it.
+    fn paths(symbols: &[&str]) -> Vec<String> {
+        let field = |number: u8, bytes: &[u8]| {
+            let mut field = vec![number << 3 | 2, bytes.len() as u8];
+            field.extend(bytes);
+            field
+        };
+        let mut index = Vec::new();
+        for (line, symbol) in symbols.iter().enumerate() {
+            let symbol = format!("rust-analyzer cargo shop 0.1.0 {symbol}");
+            let occurrence = [field(1, &[line as u8, 0, 1]), field(2, symbol.as_bytes())];
+            index.extend(field(2, &field(2, &occurrence.concat())));
+        }
+        let index = Index::read(&index).unwrap();
+        let file = index.file_id("").unwrap();
+        (1..=symbols.len() as u32)
+            .map(|line| index.named_at_id(file, line, 1).unwrap().names.join("::"))
+            .collect()
+    }
+
+    #[test]
+    fn the_target_of_a_package_is_not_part_of_a_path() {
+        let since_1_101 = [
+            "lib/",
+            "lib/fs/File#",
+            "lib/lib/inside().",
+            "bin/tool/",
+            "bin/tool/part/run().",
+            "example/an_example/main().",
+            "test/a_test/main().",
+            "bench/a_bench/main().",
+            "proc-macro/derive().",
+            "custom-build/main().",
+        ];
+        assert_eq!(
+            paths(&since_1_101),
+            [
+                "",
+                "fs::File",
+                "lib::inside",
+                "",
+                "part::run",
+                "main",
+                "main",
+                "main",
+                "derive",
+                "main",
+            ]
+        );
+        // In an older index these are modules.
+        assert_eq!(
+            paths(&["crate/", "lib/inside().", "bin/tool/run()."]),
+            ["", "lib::inside", "bin::tool::run"]
+        );
     }
 
     #[test]

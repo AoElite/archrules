@@ -6,6 +6,7 @@
 cargo test --workspace                          # unit, conformance, fixture and planted tests
 cargo clippy --workspace --all-targets -- -D warnings
 cargo xtask mutants rust                        # each detection has a test that fails without it (about 40 s)
+cargo kani -p archrules-core -j --output-format=terse  # the proofs of the core (about 30 s); see "Proofs"
 ```
 
 The TypeScript side. The package runs the core of the crate `archrules-core`, built as
@@ -44,7 +45,7 @@ The tests in `crates/archrules/tests/calls.rs` run rust-analyzer on the fixture
 `fixtures/rust/calls`, and fail without it: `rustup component add rust-analyzer`.
 
 The tasks of the repository are Rust, in the crate [`xtask`](../xtask), so working on archrules
-needs only Rust and Node. The mutations are listed in
+needs only Rust and Node, and Kani for the [proofs](#proofs). The mutations are listed in
 [`xtask/src/mutants/list.rs`](../xtask/src/mutants/list.rs). The `ts` suite also runs Node,
 for Vitest and for the TypeScript parser, in the two helpers in [`xtask/node`](../xtask/node).
 
@@ -59,12 +60,52 @@ The fixtures are real crates that compile on stable. `crates/archrules/tests/fix
 runs `cargo check` on them. They depend only on the stub crates in `fixtures/rust/stubs`, so
 they build without network access.
 
+## Proofs
+
+[Kani](https://model-checking.github.io/kani/) checks a property for every input up to a
+size, where a test checks the inputs that it names. It also reports each panic, overflow and
+index out of range that such an input can reach. Install it once. The setup downloads a solver
+and a Rust toolchain of its own, which the other commands do not use:
+
+```sh
+cargo install --locked kani-verifier --version 0.69.0
+cargo kani setup
+```
+
+Run it in the root of the repository, where it reads its settings from `Cargo.toml`. The
+proofs are in a module `proofs` under `#[cfg(kani)]`, below the code that they check:
+
+| Function | What is proved | For |
+| --- | --- | --- |
+| `glob_matches` in [`pattern.rs`](../crates/archrules-core/src/pattern.rs) | `*` takes any run of whole characters, as [SPEC section 2](../conformance/SPEC.md) says, although the match is on bytes | each glob and text of up to 5 bytes |
+| `hex_value` in [`wire/json.rs`](../crates/archrules-core/src/wire/json.rs) | Four hex digits are read, and nothing else is | each 4 bytes |
+| `Reader::unicode` in `wire/json.rs` | `\u` escapes give the characters that UTF-16 gives | each pair of escapes |
+| `Reader::whole` in `wire/json.rs` | A number of plain digits that fits 32 bits is read exactly, and the loop over the digits never wraps | each 12 bytes that start with a digit |
+
+Tests alone check the rest. That includes the short ways for the segments `a`, `*`, `a*` and
+`*a`, which do not use `glob_matches`, and the numbers that `Reader::whole` gives to the
+floating-point reader, such as `1e3`: the proof replaces that reader.
+
+Run the proofs when you change one of these functions. Write a proof for a small function over
+bytes or numbers, where the cases are too many to list, and then break the function to see the
+proof fail. To keep a proof fast:
+
+- Let its loops run to a constant, and not to a length that Kani chooses. That took the proof
+  of `glob_matches` for 3 bytes from more than 55 seconds to 7.
+- Replace the methods that format a message (`kani::stub`).
+- Take arrays of bytes. The proofs that built a `String` of any length did not end in 50
+  seconds.
+
+Do not use `--output-format=old` with `--harness-timeout`: Kani 0.69 then reports a proof that
+ran out of time as verified.
+
 ## Continuous integration
 
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on each push to `main` and
 on each pull request:
 
 - **Rust:** `cargo fmt --check`, clippy with warnings as errors, and `cargo test --workspace`.
+- **Proofs:** `cargo kani` on the core.
 - **TypeScript:** typecheck, `pnpm test` and the package tests with TypeScript 6 and 7.1, on Node
   22, 24 and 26. The job installs the WebAssembly target of Rust to build the core.
 - **API references:** `pnpm api-docs`, with rustdoc warnings as errors.
@@ -188,4 +229,4 @@ and the guides do not have. The skill reads the guides in the installed crate an
 For that, `docs/` of the crate and of the package has links to the guides. Cargo follows the
 links, and the release job copies the guides into the npm package.
 
-Run with Rust 1.99 stable, Node 26.11, pnpm 12.16, TypeScript 7.0.2, 6.0.3 and 7.1.0-beta, and Vitest 5.1.2, on Linux.
+Run with Rust 1.99 stable, Kani 0.69.0, Node 26.11, pnpm 12.16, TypeScript 7.0.2, 6.0.3 and 7.1.0-beta, and Vitest 5.1.2, on Linux.

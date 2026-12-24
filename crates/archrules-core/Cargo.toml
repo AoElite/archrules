@@ -15,3 +15,8 @@ publish.workspace = true
 # No dependencies: the core is plain Rust over the standard library, so it builds for any
 # target, WebAssembly included.
 [dependencies]
+
+# `cargo kani` sets `cfg(kani)`, which turns on the proofs. Without this, rustc warns that it
+# does not know the condition.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

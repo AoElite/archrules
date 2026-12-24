@@ -494,8 +494,7 @@ impl<'t> Reader<'t> {
         let digits = self
             .bytes
             .get(self.position..self.position + 4)
-            .and_then(|digits| std::str::from_utf8(digits).ok())
-            .and_then(|digits| u32::from_str_radix(digits, 16).ok())
+            .and_then(hex_value)
             .ok_or_else(|| self.error("expected four hex digits"))?;
         self.position += 4;
         Ok(digits)
@@ -536,6 +535,14 @@ impl<'t> Reader<'t> {
     }
 }
 
+/// The number that hex digits write. `u32::from_str_radix` also reads a sign, which an escape
+/// cannot have.
+fn hex_value(digits: &[u8]) -> Option<u32> {
+    digits.iter().try_fold(0, |value, &digit| {
+        Some((value << 4) | char::from(digit).to_digit(16)?)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -567,6 +574,7 @@ mod tests {
             "\"open",
             "\"\\x\"",
             "\"\\ud800\"",
+            "\"\\u+041\"",
             "nul",
             "1 2",
             "\"tab\there\"",
@@ -579,5 +587,98 @@ mod tests {
         assert!(parse(&deep).unwrap_err().contains("nest too deep"));
         let fine = "[".repeat(100) + &"]".repeat(100);
         assert!(parse(&fine).is_ok());
+    }
+}
+
+/// Run with `cargo kani -p archrules-core`: see docs/development.md.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// Stand-ins for methods that a proof does not look at. rustc does not count
+    /// `kani::stub` as a use.
+    #[allow(dead_code)]
+    impl<'t> Reader<'t> {
+        /// For `error`: to format a message costs the solver minutes.
+        fn no_message(&self, _: &str) -> String {
+            String::new()
+        }
+
+        /// For `number`, which reads what is not a plain whole number of 32 bits.
+        fn no_number(&mut self) -> Result<Value<'t>, String> {
+            Err(String::new())
+        }
+    }
+
+    /// A reader of bytes that need not be UTF-8, for the methods that read no text.
+    fn reader_of(bytes: &[u8]) -> Reader<'_> {
+        Reader {
+            text: "",
+            bytes,
+            position: 0,
+            depth: 0,
+        }
+    }
+
+    /// The four digits of a `\u` escape.
+    fn hex(unit: u16, upper: bool) -> [u8; 4] {
+        let digits = if upper {
+            b"0123456789ABCDEF"
+        } else {
+            b"0123456789abcdef"
+        };
+        [12, 8, 4, 0].map(|shift| digits[usize::from((unit >> shift) & 15)])
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn hex_digits_are_read_and_nothing_else() {
+        let bytes: [u8; 4] = kani::any();
+        let all_digits = bytes.iter().all(u8::is_ascii_hexdigit);
+        assert!(hex_value(&bytes).is_some() == all_digits);
+
+        let unit: u16 = kani::any();
+        assert!(hex_value(&hex(unit, kani::any())) == Some(u32::from(unit)));
+    }
+
+    /// Two escapes give the character that the standard library decodes from UTF-16.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    #[kani::stub(Reader::error, Reader::no_message)]
+    fn escapes_are_utf_16() {
+        let units: [u16; 2] = kani::any();
+        let ([a, b, c, d], [e, f, g, h]) = (hex(units[0], false), hex(units[1], true));
+        let bytes = [a, b, c, d, b'\\', b'u', e, f, g, h];
+        let mut reader = reader_of(&bytes);
+        let read = reader.unicode().ok();
+        assert!(read == char::decode_utf16(units).next().and_then(Result::ok));
+        if let Some(character) = read {
+            let escapes = character.len_utf16();
+            assert!(reader.position == if escapes == 2 { 10 } else { 4 });
+        }
+    }
+
+    /// Any 12 bytes that start with a digit: plain digits that fit 32 bits are read exactly,
+    /// and other numbers go to `number`, which this proof replaces.
+    #[kani::proof]
+    #[kani::unwind(13)]
+    #[kani::stub(Reader::error, Reader::no_message)]
+    #[kani::stub(Reader::number, Reader::no_number)]
+    fn whole_numbers_are_exact() {
+        let bytes: [u8; 12] = kani::any();
+        kani::assume(bytes[0].is_ascii_digit());
+        let mut value = 0;
+        let mut digits = 0;
+        while digits < bytes.len() && bytes[digits].is_ascii_digit() {
+            value = value * 10 + u64::from(bytes[digits] - b'0');
+            digits += 1;
+        }
+        let plain = !matches!(bytes.get(digits), Some(b'.' | b'e' | b'E'));
+
+        let mut reader = reader_of(&bytes);
+        match reader.whole() {
+            Ok(read) => assert!(plain && u64::from(read) == value && reader.position == digits),
+            Err(_) => assert!(!plain || value > u64::from(u32::MAX)),
+        }
     }
 }

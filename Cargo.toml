@@ -47,3 +47,8 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# `cargo kani` reads this when it runs in the root of the repository. A proof may replace a
+# function that it does not look at (`kani::stub`).
+[workspace.metadata.kani.unstable]
+stubbing = true

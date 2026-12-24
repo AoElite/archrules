@@ -9,7 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-archrules = { path = "../archrules", version = "=0.10.0" }
+archrules = { path = "../archrules", version = "=0.10.1" }
 
 [dev-dependencies]
 refpact-core = { path = "../refpact-core" }

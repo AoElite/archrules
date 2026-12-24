@@ -5,7 +5,7 @@ members = ["crates/archrules-core", "crates/archrules", "crates/archrules-wasm",
 exclude = ["fixtures"]
 
 [workspace.package]
-version = "0.10.0"
+version = "0.10.1"
 edition = "2021"
 # The oldest Rust that builds the crate. CI checks it.
 rust-version = "1.80"

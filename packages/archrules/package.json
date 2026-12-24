@@ -1,6 +1,6 @@
 {
   "name": "archrules",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "private": true,
   "description": "Architecture tests for TypeScript 5, 6 and 7: rules about what files may import, checked as ordinary tests.",
   "license": "MIT",

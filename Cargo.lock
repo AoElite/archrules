@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "archrules"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "archrules-core",
  "proc-macro2",
@@ -14,11 +14,11 @@ dependencies = [
 
 [[package]]
 name = "archrules-core"
-version = "0.10.0"
+version = "0.10.1"
 
 [[package]]
 name = "archrules-wasm"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "archrules-core",
 ]
@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "refpact"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "archrules",
  "refpact-core",
@@ -63,7 +63,7 @@ dependencies = [
 
 [[package]]
 name = "refpact-core"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "archrules-core",
 ]

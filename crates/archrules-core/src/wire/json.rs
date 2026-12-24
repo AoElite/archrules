@@ -590,7 +590,7 @@ mod tests {
     }
 }
 
-/// Run with `cargo kani -p archrules-core`: see docs/development.md.
+/// Run with `cargo kani --workspace`: see docs/development.md.
 #[cfg(kani)]
 mod proofs {
     use super::*;

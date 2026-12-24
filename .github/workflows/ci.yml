@@ -70,7 +70,7 @@ jobs:
       - run: cargo install --locked kani-verifier --version 0.69.0
       # Downloads the solver and the Rust toolchain that this version of Kani uses.
       - run: cargo kani setup
-      - run: cargo kani -p archrules-core -j --output-format=terse
+      - run: cargo kani --workspace -j --output-format=terse
 
   typescript:
     name: TypeScript (Node ${{ matrix.node }})

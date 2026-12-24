@@ -16,7 +16,5 @@ publish.workspace = true
 # target, WebAssembly included.
 [dependencies]
 
-# `cargo kani` sets `cfg(kani)`, which turns on the proofs. Without this, rustc warns that it
-# does not know the condition.
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+[lints]
+workspace = true

@@ -191,6 +191,7 @@ fn the_front_end_uses_only_the_core_and_the_parser() {
             "archrules_core",
             "archrules::rust",
         ]))
+        .except_under_cfg("kani")
         .check(&ARCHRULES);
 }
 
@@ -336,6 +337,7 @@ fn the_webassembly_interface_uses_only_the_core() {
             "archrules_core",
             "archrules_wasm",
         ]))
+        .except_under_cfg("kani")
         .check(&ARCHRULES);
 }
 

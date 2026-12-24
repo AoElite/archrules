@@ -137,3 +137,31 @@ mod tests {
         );
     }
 }
+
+/// Run with `cargo kani --workspace`: see docs/development.md.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// A request of any length that a layout can have on WebAssembly, whose addresses have 32
+    /// bits: each byte that the caller writes is read again, no access is outside the buffer,
+    /// and the layout that frees it is the one that reserved it. The solver chooses the one
+    /// byte that is looked at, so this holds for all. Kani does not report a buffer that is
+    /// never freed.
+    #[kani::proof]
+    fn a_request_is_read_as_written() {
+        let len: usize = kani::any_where(|len| *len <= i32::MAX as usize);
+        let buffer = RequestBuffer {
+            ptr: archrules_alloc(len),
+            len,
+        };
+        assert!(buffer.as_slice().len() == len);
+        let at: usize = kani::any();
+        if at < len {
+            let byte: u8 = kani::any();
+            // SAFETY: `at` is inside the `len` bytes that were just reserved.
+            unsafe { buffer.ptr.add(at).write(byte) };
+            assert!(buffer.as_slice()[at] == byte);
+        }
+    }
+}

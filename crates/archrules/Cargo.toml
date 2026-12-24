@@ -47,3 +47,6 @@ path = "tests/own_architecture.rs"
 [[test]]
 name = "readme_examples"
 path = "tests/readme_examples.rs"
+
+[lints]
+workspace = true

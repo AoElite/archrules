@@ -6,7 +6,7 @@
 cargo test --workspace                          # unit, conformance, fixture and planted tests
 cargo clippy --workspace --all-targets -- -D warnings
 cargo xtask mutants rust                        # each detection has a test that fails without it (about 40 s)
-cargo kani -p archrules-core -j --output-format=terse  # the proofs of the core (about 30 s); see "Proofs"
+cargo kani --workspace -j --output-format=terse  # the proofs (about a minute); see "Proofs"
 ```
 
 The TypeScript side. The package runs the core of the crate `archrules-core`, built as
@@ -81,10 +81,14 @@ proofs are in a module `proofs` under `#[cfg(kani)]`, below the code that they c
 | `hex_value` in [`wire/json.rs`](../crates/archrules-core/src/wire/json.rs) | Four hex digits are read, and nothing else is | each 4 bytes |
 | `Reader::unicode` in `wire/json.rs` | `\u` escapes give the characters that UTF-16 gives | each pair of escapes |
 | `Reader::whole` in `wire/json.rs` | A number of plain digits that fits 32 bits is read exactly, and the loop over the digits never wraps | each 12 bytes that start with a digit |
+| `varint` in [`rust/scip.rs`](../crates/archrules/src/rust/scip.rs) | A number of the index of rust-analyzer is read as it is written, and no other bytes cause a panic | each 64-bit number, and all bytes |
+| `Fields::next` in `rust/scip.rs` | Each step takes some bytes or ends the message, so a broken index cannot hang the reader | each message of up to 32 bytes |
+| `RequestBuffer` in [`archrules-wasm`](../crates/archrules-wasm/src/lib.rs) | The `unsafe` code reads what the caller wrote, stays inside the buffer, and frees it with the layout that reserved it | each length that WebAssembly allows |
 
 Tests alone check the rest. That includes the short ways for the segments `a`, `*`, `a*` and
 `*a`, which do not use `glob_matches`, and the numbers that `Reader::whole` gives to the
-floating-point reader, such as `1e3`: the proof replaces that reader.
+floating-point reader, such as `1e3`: the proof replaces that reader. Kani does not report
+memory that is never freed, and it cannot run `archrules_call`, which uses thread-local values.
 
 Run the proofs when you change one of these functions. Write a proof for a small function over
 bytes or numbers, where the cases are too many to list, and then break the function to see the
@@ -92,7 +96,8 @@ proof fail. To keep a proof fast:
 
 - Let its loops run to a constant, and not to a length that Kani chooses. That took the proof
   of `glob_matches` for 3 bytes from more than 55 seconds to 7.
-- Replace the methods that format a message (`kani::stub`).
+- Replace `std::fmt::format`, or the method that calls it (`kani::stub`). Replace a function
+  that has a proof of its own with what that proof lets it do.
 - Take arrays of bytes. The proofs that built a `String` of any length did not end in 50
   seconds.
 
@@ -105,7 +110,7 @@ ran out of time as verified.
 on each pull request:
 
 - **Rust:** `cargo fmt --check`, clippy with warnings as errors, and `cargo test --workspace`.
-- **Proofs:** `cargo kani` on the core.
+- **Proofs:** `cargo kani` on the workspace.
 - **TypeScript:** typecheck, `pnpm test` and the package tests with TypeScript 6 and 7.1, on Node
   22, 24 and 26. The job installs the WebAssembly target of Rust to build the core.
 - **API references:** `pnpm api-docs`, with rustdoc warnings as errors.

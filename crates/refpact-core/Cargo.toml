@@ -13,3 +13,6 @@ archrules-core = { path = "../archrules-core", version = "=0.10.0" }
 
 [badges]
 maintenance = { status = "deprecated" }
+
+[lints]
+workspace = true

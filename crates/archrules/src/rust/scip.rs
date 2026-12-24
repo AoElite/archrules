@@ -682,3 +682,78 @@ mod tests {
         assert!(Index::read(&[0x12, 0x05, 0x0a]).is_err());
     }
 }
+
+/// Run with `cargo kani --workspace`: see docs/development.md.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// Any number is read as it is written, in 1 to 10 bytes. Any other bytes are read or
+    /// rejected: a number takes at least one byte, and an error takes none.
+    #[kani::proof]
+    #[kani::unwind(12)]
+    fn numbers_are_read_as_written() {
+        let number: u64 = kani::any();
+        let mut bytes = [0u8; 10];
+        let mut last = 0;
+        let mut rest = number;
+        for at in 0..bytes.len() {
+            if at == last {
+                bytes[at] = (rest & 0x7f) as u8;
+                rest >>= 7;
+                if rest > 0 {
+                    bytes[at] |= 0x80;
+                    last += 1;
+                }
+            }
+        }
+        let mut left = &bytes[..];
+        assert!(varint(&mut left) == Ok(number));
+        assert!(left.len() == bytes.len() - last - 1);
+
+        let bytes: [u8; 12] = kani::any();
+        let length: usize = kani::any_where(|length| *length <= bytes.len());
+        let mut left = &bytes[..length];
+        match varint(&mut left) {
+            Ok(_) => assert!(left.len() < length),
+            Err(_) => assert!(left.len() == length),
+        }
+    }
+
+    /// Takes the place of `varint`: all that the proof above lets it do. rustc does not count
+    /// `kani::stub` as a use.
+    #[allow(dead_code)]
+    fn any_number(bytes: &mut &[u8]) -> Result<u64, String> {
+        let taken: usize = kani::any_where(|taken| *taken <= bytes.len());
+        if taken == 0 {
+            return Err(String::new());
+        }
+        *bytes = &bytes[taken..];
+        Ok(kani::any())
+    }
+
+    /// Takes the place of `format!`, which costs the solver minutes.
+    #[allow(dead_code)]
+    fn no_message(_: std::fmt::Arguments<'_>) -> String {
+        String::new()
+    }
+
+    /// Each step over any bytes takes some of them, and an error ends the message. Thus a
+    /// message of any content comes to its end.
+    #[kani::proof]
+    #[kani::stub(varint, any_number)]
+    #[kani::stub(std::fmt::format, no_message)]
+    fn each_field_takes_bytes() {
+        let bytes: [u8; 32] = kani::any();
+        let length: usize = kani::any_where(|length| *length <= bytes.len());
+        let mut fields = Fields::new(&bytes[..length]);
+        let field = fields.next();
+        let left = fields.bytes.len();
+        match field {
+            None => assert!(length == 0),
+            Some(Ok((_, Value::Bytes(taken)))) => assert!(taken.len() + left < length),
+            Some(Ok((_, Value::Number(_)))) => assert!(left < length),
+            Some(Err(_)) => assert!(length > 0 && left == 0),
+        }
+    }
+}

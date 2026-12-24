@@ -23,6 +23,11 @@ proc-macro2 = { version = "1", default-features = false, features = ["span-locat
 # Test-only: reads the language-neutral conformance cases. Never reaches a consumer.
 serde_json = "1"
 
+# `cargo kani` sets `cfg(kani)`, which turns on the proofs. Without this, rustc warns that it
+# does not know the condition.
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
 # Line tables keep file:line backtraces while cutting debuginfo size and link time.
 [profile.dev]
 debug = "line-tables-only"
